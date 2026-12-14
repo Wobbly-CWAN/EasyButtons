@@ -2,7 +2,7 @@
 
 ## 1.0.1
 
-- The F prompt shows from a little further away (0.7 m instead of 0.6 m), so you don't have to bump into the button first. One step to the side of a car's button still gets you into the car.
+- The F prompt shows from further away (0.8 m instead of 0.6 m), so you don't have to bump into the button first. Next to a car's button, take a full step to the side to get into the car.
 
 ## 1.0.0
 
