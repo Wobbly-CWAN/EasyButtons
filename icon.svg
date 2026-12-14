@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <!-- Easy Buttons: a red button on its plate, outlined in the game's selection yellow, with an F key. Original artwork, Wobbly-CWAN. -->
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#A5B4FC"/>
+      <stop offset="1" stop-color="#6366F1"/>
+    </linearGradient>
+    <radialGradient id="cap" cx="0.38" cy="0.34" r="0.75">
+      <stop offset="0" stop-color="#FF6B6B"/>
+      <stop offset="1" stop-color="#E11D1D"/>
+    </radialGradient>
+  </defs>
+  <rect x="8" y="8" width="240" height="240" rx="48" fill="url(#sky)" stroke="#0B2545" stroke-width="8"/>
+  <!-- button plate -->
+  <rect x="44" y="52" width="140" height="140" rx="18" fill="#D4D4D8" stroke="#0B2545" stroke-width="8" stroke-linejoin="round"/>
+  <rect x="62" y="70" width="104" height="104" rx="10" fill="#3F3F46"/>
+  <!-- the outline: yellow band, thin dark rim against the cap -->
+  <circle cx="114" cy="122" r="50" fill="#F7C000"/>
+  <circle cx="114" cy="122" r="41" fill="#4D2600"/>
+  <!-- red cap with a gloss -->
+  <circle cx="114" cy="122" r="37" fill="url(#cap)"/>
+  <ellipse cx="100" cy="106" rx="13" ry="8" fill="#FFFFFF" opacity="0.55" transform="rotate(-30 100 106)"/>
+  <!-- F key -->
+  <g transform="translate(150 150)">
+    <rect x="0" y="6" width="76" height="76" rx="14" fill="#9CA3AF" stroke="#0B2545" stroke-width="7"/>
+    <rect x="0" y="0" width="76" height="72" rx="14" fill="#FFFFFF" stroke="#0B2545" stroke-width="7"/>
+    <path d="M26 16 H54 M26 16 V58 M26 36 H48" fill="none" stroke="#0B2545" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</svg>

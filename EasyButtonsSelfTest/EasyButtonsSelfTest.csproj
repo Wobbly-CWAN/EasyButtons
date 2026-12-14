@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- In-game test for Easy Buttons. Never released. Build and run with EasyButtonsSelfTest/run.sh. -->
+  <PropertyGroup>
+    <TargetFramework>net472</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>EasyButtonsSelfTest</AssemblyName>
+    <RootNamespace>EasyButtonsSelfTest</RootNamespace>
+    <Product>EasyButtonsSelfTest</Product>
+    <Version>0.0.1</Version>
+    <BepInExPluginGuid>cwan.easybuttonsselftest</BepInExPluginGuid>
+    <!-- Game files to compile against (read only): pass -p:WobblyLifeDir=<a game copy with Wobbly Life_EOS_Data>. -->
+    <GameManaged>$(WobblyLifeDir)/Wobbly Life_EOS_Data/Managed</GameManaged>
+    <!-- The ModdingToolkit.Testing.dll built against the toolkit under test: -p:KitDll=<path>. -->
+    <ToolkitVersion Condition="'$(ToolkitVersion)' == ''">0.4.*</ToolkitVersion>
+  </PropertyGroup>
+
+  <Target Name="NeedInputs" BeforeTargets="ResolveAssemblyReferences">
+    <Error Condition="'$(WobblyLifeDir)' == ''" Text="Pass -p:WobblyLifeDir=&lt;game copy&gt; (a game copy with Wobbly Life_EOS_Data)." />
+    <Error Condition="'$(KitDll)' == ''" Text="Pass -p:KitDll=&lt;ModdingToolkit.Testing.dll&gt;." />
+  </Target>
+  <ItemGroup>
+    <PackageReference Include="WobblyCWAN.ModdingToolkit" Version="$(ToolkitVersion)" />
+    <PackageReference Include="BepInEx.PluginInfoProps" Version="2.1.0" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+    <PackageReference Include="BepInEx.AssemblyPublicizer.MSBuild" Version="0.4.3" PrivateAssets="all" ExcludeAssets="runtime" />
+    <Reference Include="ModdingToolkit.Testing" HintPath="$(KitDll)" Private="false" />
+    <Reference Include="EasyButtons" HintPath="../EasyButtons/bin/Release/net472/EasyButtons.dll" Private="false" />
+    <Reference Include="Game" HintPath="$(GameManaged)/Game.dll" Private="false" Publicize="true" />
+    <Reference Include="Utils" HintPath="$(GameManaged)/Utils.dll" Private="false" Publicize="true" />
+    <Reference Include="HawkNetworking" HintPath="$(GameManaged)/HawkNetworking.dll" Private="false" Publicize="true" />
+    <Reference Include="Unity.Addressables" HintPath="$(GameManaged)/Unity.Addressables.dll" Private="false" />
+    <Reference Include="Unity.ResourceManager" HintPath="$(GameManaged)/Unity.ResourceManager.dll" Private="false" />
+  </ItemGroup>
+</Project>
