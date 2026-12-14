@@ -154,7 +154,9 @@ namespace EasyButtons
                     if (no == null || !no.IsServer()) return true;
                     if (!__instance.IsButtonEnabled() || Time.time - _lastGrab(__instance) < 2f) return false;
                     _lastGrab(__instance) = Time.time;
+#pragma warning disable Harmony003 // a false alarm: this only reads the sender, it doesn't assign to the parameter
                     _presser(__instance) = PresserOf(__1.sender);
+#pragma warning restore Harmony003
                 }
                 catch (Exception e) { _log.LogOnce("client press", $"A client's press: {e.GetType().Name}: {e.Message}"); }
                 return true;
