@@ -19,9 +19,10 @@ namespace EasyButtons
         /// <summary>
         /// How close, along the ground, the player's hips must be to the button's collider (the toolkit's PriorityRange).
         /// Inside it, the button beats everything else the interact key could use, a car's door included; one step to the
-        /// side, the game's own pick is back. PROVISIONAL: the self-test measures and checks it on an upright character.
+        /// side, the game's own pick is back. 0.6 m in 1.0.0 meant bumping into the button (owner, playing); standing right
+        /// at one measured 0.51, and one step aside from a car's button 0.83, so 0.7 keeps the step aside working.
         /// </summary>
-        internal const float Reach = 0.6f;
+        internal const float Reach = 0.7f;
 
         /// <summary>The outline colour: the game's own selection yellow, the fill of a selected button in its menus.</summary>
         internal static readonly Color Highlight = new Color32(247, 192, 0, 255);

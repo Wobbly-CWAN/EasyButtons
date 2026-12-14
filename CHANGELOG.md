@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.1
+
+- The F prompt shows from a little further away (0.7 m instead of 0.6 m), so you don't have to bump into the button first. One step to the side of a car's button still gets you into the car.
+
 ## 1.0.0
 
 - Stand at a red button and press F (Y on a controller) to press it, instead of grabbing it with your arms. The button F would press gets a yellow outline, in the same colour as a selected button in the game's menus, and the game's own "Interact" prompt shows. No settings: it's on whenever it's installed.
