@@ -7,7 +7,7 @@
     <AssemblyName>EasyButtons</AssemblyName>
     <RootNamespace>EasyButtons</RootNamespace>
     <Product>EasyButtons</Product>
-    <Version>1.0.1</Version>
+    <Version>1.0.2</Version>
     <!-- Used by BepInEx.PluginInfoProps to generate MyPluginInfo. -->
     <BepInExPluginGuid>cwan.easybuttons</BepInExPluginGuid>
     <BepInExPluginName>Easy Buttons</BepInExPluginName>

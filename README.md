@@ -23,11 +23,11 @@ By hand: install BepInEx 5 and ModdingToolkit 0.4.2 or later, then unzip the rel
 
 ## Online
 
-Only you need the mod. Nobody else in the game has to have it, the host included.
+Tested on two PCs across all host/guest combinations (both modded, host-only, guest-only, vanilla host/guest, split-screen guests, and mixed versions). Only you need the mod; nobody else in the game has to have it, the host included.
 
 - As the host, or playing offline, F presses a button exactly like a hand does.
-- As a guest, F asks the host's game to press the button, using the game's own button message, so everyone sees it pressed. **This hasn't been tested on two PCs yet.**
-- If the host has Easy Buttons too, a guest's F press works exactly like a grab: the host checks the button is ready and knows who pressed it.
+- As a guest, F asks the host's game to press the button, so everyone sees it pressed.
+- If the host has Easy Buttons 1.0.2+ too, a guest's F press works exactly like a grab: the host checks the button is ready and knows which player pressed it (including split-screen player 2+).
 - If the host doesn't have it, two players pressing the same button within 2 seconds can switch it straight back. And the CEO office button, which needs to know who pressed it, doesn't offer F to guests there: grab that one.
 
 ## Removing the mod

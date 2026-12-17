@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using BepInEx.Logging;
@@ -37,6 +38,7 @@ namespace EasyButtons
         private static ManualLogSource _log;
         // The CEO office button (Game.dll, on the button's own GameObject). Null if a build lacks it.
         private static Type _ceoButton;
+        private static ModChannel _channel;
 
         [MethodImpl(MethodImplOptions.NoInlining)]
         internal static bool Init(ManualLogSource log)
@@ -47,7 +49,12 @@ namespace EasyButtons
             _locallyDisabled = Field<bool>("bButtonLocallyDisabled");
             _pressRpc = Field<byte>("RPC_CLIENT_BUTTON_PRESSED");
             _ceoButton = AccessTools.TypeByName("CEOOfficeButton");
-            if (_presser != null && _lastGrab != null && _locallyDisabled != null && _pressRpc != null) return true;
+            if (_presser != null && _lastGrab != null && _locallyDisabled != null && _pressRpc != null)
+            {
+                _channel = Net.Channel(Plugin.Instance, "press");
+                if (_channel != null) _channel.Received += OnPressMessage;
+                return true;
+            }
             log.LogError("Easy Buttons is off: the red button's code changed on this game version. Grab the buttons as in the normal game.");
             return false;
         }
@@ -132,12 +139,67 @@ namespace EasyButtons
                 button.ButtonPressed();
                 return;
             }
-            // TOOLKIT-GAP: no facade for asking the host to run a game object's own message.
-            // An online client: a grab would only reach the host as arm input. The button's press message takes any sender
-            // (registered without a check), so the host runs ButtonPressed itself, presses for real and tells everyone, this
-            // client included. So nothing is pressed here. A host with Easy Buttons also holds it to a grab's rules
-            // (ClientPressPatch). Not tested on two PCs yet.
+            // When the host also has this channel, send the local player id so split-screen P2+ presses aren't attributed to P1.
+            if (_channel != null && _channel.HostHasChannel == PeerState.Present && player != null)
+            {
+                using (var ms = new MemoryStream())
+                using (var bw = new BinaryWriter(ms))
+                {
+                    bw.Write((byte)1);
+                    bw.Write(no.GetNetworkID());
+                    bw.Write(player.LocalPlayerId);
+                    bw.Write(HierarchyPath(button.transform));
+                    _channel.SendToHost(ms.ToArray());
+                }
+                return;
+            }
+            // Fallback for vanilla hosts or older Easy Buttons hosts without the press channel.
             no.SendRPC(_pressRpc(button), RPCRecievers.Server, new object[0]);
+        }
+
+        private static string HierarchyPath(Transform t)
+        {
+            if (!t) return "";
+            var parts = new List<string>();
+            for (; t; t = t.parent) parts.Add(t.name);
+            parts.Reverse();
+            return string.Join("/", parts);
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void OnPressMessage(ModPeer from, byte[] data)
+        {
+            if (!Plugin.On || !Net.IsAuthority || from == null || data == null || data.Length < 10) return;
+            try
+            {
+                using (var br = new BinaryReader(new MemoryStream(data)))
+                {
+                    if (br.ReadByte() != 1) return;
+                    uint netId = br.ReadUInt32();
+                    int localId = br.ReadInt32();
+                    string path = br.ReadString();
+                    TouchInteractButton target = null;
+                    foreach (var b in UnityEngine.Object.FindObjectsOfType<TouchInteractButton>())
+                    {
+                        if (!b || b.networkObject == null || b.networkObject.GetNetworkID() != netId) continue;
+                        if (HierarchyPath(b.transform) == path) { target = b; break; }
+                        if (target == null) target = b;
+                    }
+                    if (!target || !target.IsButtonEnabled() || Time.time - _lastGrab(target) < 2f) return;
+                    _lastGrab(target) = Time.time;
+                    PlayerController pc = null;
+                    foreach (var p in Net.Players)
+                        if (p.ConnectionId == from.ConnectionId && p.LocalPlayerId == localId && p.GameController is PlayerController c && c)
+                        { pc = c; break; }
+                    if (!pc)
+                        foreach (var p in Net.Players)
+                            if (p.ConnectionId == from.ConnectionId && p.GameController is PlayerController c && c)
+                            { pc = c; break; }
+                    _presser(target) = pc;
+                    target.ButtonPressed();
+                }
+            }
+            catch (Exception e) { _log.LogOnce("channel press", $"A client's press: {e.GetType().Name}: {e.Message}"); }
         }
 
         // On the host this message only ever comes from a client with Easy Buttons: the game itself sends it from the host to
