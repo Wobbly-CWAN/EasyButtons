@@ -62,9 +62,15 @@ namespace EasyButtonsSelfTest
         {
             Vector3 last = Vector3.positiveInfinity;
             float t0 = Now, since = -1f;
+            int woke = 0;
             while (Now - t0 < 8f)
             {
                 yield return new WaitForSecondsRealtime(0.25f);
+                // A save can start player 1 knocked out, and nothing wakes them without input (both laptop copies' saves,
+                // Steam slot 5 and Game Pass slot 1): stand them up, as StandAt does.
+                var ch = Pc ? Pc.GetPlayerCharacter() : null;
+                var rc = ch ? ch.GetRagdollController() : null;
+                if (rc && (!rc.IsActiveRagdoll() || rc.IsKnockedout())) { rc.Wakeup(true); woke++; }
                 var h = Hips;
                 if (!h) continue;
                 bool still = (h.position - last).magnitude < 0.02f;
@@ -79,7 +85,7 @@ namespace EasyButtonsSelfTest
                 _standHip = hh.position.y - fy;
                 _hipUpLocal = hh.InverseTransformDirection(Vector3.up);
             }
-            Row("baseline", $"standHip={_standHip:F2}|uprightFrom={UprightHip:F2}|hipUpLocal={_hipUpLocal}|ko={KnockedOut()}|took={Now - t0:F1}");
+            Row("baseline", $"standHip={_standHip:F2}|uprightFrom={UprightHip:F2}|hipUpLocal={_hipUpLocal}|ko={KnockedOut()}|wakeups={woke}|took={Now - t0:F1}");
         }
 
         public SelfTest()
@@ -439,11 +445,16 @@ namespace EasyButtonsSelfTest
             if (!got.Ok) yield break;
             int pressed = 0;
             var count = Edition.Listen(b.onButtonPressed, () => pressed++);
+            var diag = HookUse();
+            bool firstFailed = false;
             try
             {
                 var set = b as TouchButtonSet;
                 bool wasOn = set && set.IsOn();
+                float req0 = RequestTime(Pc.GetPlayerControllerInteractor()), now0 = Time.time;
                 bool went = PressInteract();
+                float req1 = RequestTime(Pc.GetPlayerControllerInteractor());
+                int use1 = _useCalls, used1 = _usedCalls;
                 // the game reuses its scan for up to 0.3 s without asking again: a second key press in the same frame
                 // still has this button as its target, and must not press it again
                 bool stillOurs = NearbyIs(s.Grab.gameObject);
@@ -452,6 +463,13 @@ namespace EasyButtonsSelfTest
                 yield return Frames(3);
                 var presser = b.GetLastPresserController();
                 Check("press: F presses it once, as player 1 (the game records the presser)", went && afterSecond <= 1 && pressed == 1 && presser == Pc, $"key {went}, presses {pressed}, presser {(presser ? presser.name : "none")}");
+                if (pressed == 0)
+                {
+                    firstFailed = true;
+                    var ai = s.Grab.GetComponent<ActionInteract>();
+                    Row("pressdiag", $"step=key|requestTime={req0:F2}->{req1:F2}|now={now0:F2}|use={use1}|used={used1}|offeredInUse={_offeredInUse}/{_offeredNotInUse}" +
+                        $"|grabStamp={b.timeSinceLastGrab:F2}|handlers={(ai ? Edition.Handlers(ai) : -2)}|{(ai ? Edition.ClassFacts(ai) : "no ActionInteract")}");
+                }
                 if (set) Check("press: the switch flipped", set.IsOn() != wasOn, $"on {wasOn} -> {set.IsOn()}");
                 Check("press: the key isn't left held", !Requesting(Pc.GetPlayerControllerInteractor()));
                 Check("press: a second F on the same scan doesn't press again", second && pressed == 1, $"target still the button {stillOurs}, second key {second}, presses {pressed}");
@@ -464,8 +482,70 @@ namespace EasyButtonsSelfTest
                 yield return Frames(3);
                 Check("press: and F presses it again", pressed == 2, $"presses {pressed}");
                 if (set) Check("press: the switch is back where it was", set.IsOn() == wasOn);
+                if (firstFailed) yield return PressDiag(s, () => pressed);
             }
-            finally { Edition.Unlisten(b.onButtonPressed, count); }
+            finally { Edition.Unlisten(b.onButtonPressed, count); UnhookUse(diag); }
+        }
+
+        // ------------------------------------------------------------------ why F didn't press (rows only when it didn't)
+
+        // Counts of the toolkit's use path (InteractComponent.Used -> InteractFeature.Use -> Offered), hooked for the press section.
+        private static int _useCalls, _usedCalls, _offeredInUse, _offeredNotInUse;
+        private static bool _inUse;
+        private static void UsePrefix() { _useCalls++; _inUse = true; }
+        private static void UsePostfix() => _inUse = false;
+        private static void UsedPrefix() => _usedCalls++;
+        private static void OfferedPostfix(bool __result) { if (_inUse) { if (__result) _offeredInUse++; else _offeredNotInUse++; } }
+
+        private static Type ToolkitType(string name) => typeof(ModInteract).Assembly.GetType("ModdingToolkit." + name);
+
+        private static HarmonyLib.Harmony HookUse()
+        {
+            var hm = new HarmonyLib.Harmony("cwan.easybuttonsselftest.pressdiag");
+            try
+            {
+                const System.Reflection.BindingFlags F = System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic;
+                var me = typeof(SelfTest);
+                hm.Patch(ToolkitType("InteractFeature").GetMethod("Use", F), prefix: new HarmonyLib.HarmonyMethod(me.GetMethod(nameof(UsePrefix), F)), postfix: new HarmonyLib.HarmonyMethod(me.GetMethod(nameof(UsePostfix), F)));
+                hm.Patch(ToolkitType("InteractFeature").GetMethod("Offered", F), postfix: new HarmonyLib.HarmonyMethod(me.GetMethod(nameof(OfferedPostfix), F)));
+                hm.Patch(ToolkitType("InteractComponent").GetMethod("Used", F), prefix: new HarmonyLib.HarmonyMethod(me.GetMethod(nameof(UsedPrefix), F)));
+            }
+            catch (Exception e) { Info("press diagnosis: hooks failed: " + e.Message); }
+            return hm;
+        }
+
+        private static void UnhookUse(HarmonyLib.Harmony hm) { try { hm.UnpatchSelf(); } catch { } }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static float RequestTime(PlayerControllerInteractor it) => it.requestEnterExitTime;
+
+        /// <summary>
+        /// Each link of the chain on its own, stopping at the first that presses: the onInteract delegate, ActionInteract's
+        /// RequestEnter, RequestEnter through the game interface, the toolkit's Use.
+        /// </summary>
+        private IEnumerator PressDiag(Side s, Func<int> pressed)
+        {
+            var b = s.Button;
+            var ai = s.Grab.GetComponent<ActionInteract>();
+            if (!ai) { Row("pressdiag", "no ActionInteract on the grab"); yield break; }
+            yield return Wait(2.2f);   // the button's own wait between presses
+            var steps = new (string, Action)[]
+            {
+                ("onInteract.Invoke", () => Edition.InvokeOnInteract(ai, Pc)),
+                ("ActionInteract.RequestEnter", () => ai.RequestEnter(Pc)),
+                ("interface RequestEnter", () => Edition.InterfaceRequestEnter(NearbyAction(), Pc)),
+                ("InteractFeature.Use", () => ToolkitType("InteractFeature").GetMethod("Use", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)
+                    .Invoke(null, new object[] { Buttons.For(b), Pc })),
+            };
+            foreach (var (name, act) in steps)
+            {
+                int p0 = pressed(), u0 = _useCalls, d0 = _usedCalls;
+                string err = "";
+                try { act(); } catch (Exception e) { err = "|threw=" + e.GetType().Name + ": " + e.Message; }
+                yield return Frames(3);
+                Row("pressdiag", $"step={name}|presses+={pressed() - p0}|use+={_useCalls - u0}|used+={_usedCalls - d0}|offeredInUse={_offeredInUse}/{_offeredNotInUse}|grabStamp={b.timeSinceLastGrab:F2}|now={Time.time:F2}{err}");
+                if (pressed() > p0) yield break;
+            }
         }
 
         private IEnumerator DisabledChecks(Side s)

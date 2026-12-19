@@ -30,5 +30,23 @@ namespace EasyButtonsSelfTest
 
         internal static void Spawn(object prefab, Vector3 at, Action<HawkNetworkBehaviour> done) =>
             NetworkPrefab.SpawnNetworkPrefab((AssetReference)prefab, nb => done(nb), at, Quaternion.identity, null, false);
+
+        // ---- the press diagnosis (only when F didn't press) ----
+
+        internal static string ClassFacts(Component c) =>
+            $"class={c.GetType().Name}|subOfObject={c is UnityEngine.Object}|subOfActionInteract={c is ActionInteract}|iface={typeof(IActionEnterExitInteract).IsAssignableFrom(c.GetType())}";
+
+        // An event's backing field can't be read in plain C# from outside its class, and this file is Steam only.
+#pragma warning disable CWAN006
+        private static Action<PlayerController> OnInteract(ActionInteract a) =>
+            (Action<PlayerController>)typeof(ActionInteract).GetField("onInteract", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)?.GetValue(a);
+#pragma warning restore CWAN006
+
+        /// <summary>How many handlers the component's onInteract holds, or -1 when it's null.</summary>
+        internal static int Handlers(ActionInteract a) => OnInteract(a)?.GetInvocationList().Length ?? -1;
+
+        internal static void InvokeOnInteract(ActionInteract a, PlayerController pc) => OnInteract(a)?.Invoke(pc);
+
+        internal static void InterfaceRequestEnter(IActionEnterExitInteract nearby, PlayerController pc) => nearby.RequestEnter(pc);
     }
 }

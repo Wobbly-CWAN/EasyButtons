@@ -37,5 +37,25 @@ namespace EasyButtonsSelfTest
         internal static readonly string NoSpawn = "Game Pass: SpawnNetworkPrefab takes Nullable<Vector3>, which Il2CppInterop can't pass yet (#240)";
 
         internal static void Spawn(object prefab, Vector3 at, Action<HawkNetworkBehaviour> done) => throw new NotSupportedException(NoSpawn);
+
+        // ---- the press diagnosis (only when F didn't press) ----
+
+        /// <summary>What IL2CPP's own casts say about the component's class: what the interactor's (Object) cast checks.</summary>
+        internal static string ClassFacts(Component c)
+        {
+            var k = IL2CPP.il2cpp_object_get_class(c.Pointer);
+            bool obj = IL2CPP.il2cpp_class_is_subclass_of(k, Il2CppClassPointerStore<UnityEngine.Object>.NativeClassPtr, false);
+            bool ai = IL2CPP.il2cpp_class_is_subclass_of(k, Il2CppClassPointerStore<ActionInteract>.NativeClassPtr, false);
+            bool iface = IL2CPP.il2cpp_class_is_assignable_from(Il2CppClassPointerStore<IActionEnterExitInteract>.NativeClassPtr, k);
+            return $"class={System.Runtime.InteropServices.Marshal.PtrToStringUTF8(IL2CPP.il2cpp_class_get_name(k))}|subOfObject={obj}|subOfActionInteract={ai}|iface={iface}";
+        }
+
+        /// <summary>How many handlers the component's onInteract holds, or -1 when it's null.</summary>
+        internal static int Handlers(ActionInteract a) => a.onInteract == null ? -1 : a.onInteract.GetInvocationList().Length;
+
+        internal static void InvokeOnInteract(ActionInteract a, PlayerController pc) => a.onInteract?.Invoke(pc);
+
+        /// <summary>RequestEnter through the game interface (a virtual call by IL2CPP's own dispatch).</summary>
+        internal static void InterfaceRequestEnter(IActionEnterExitInteract nearby, PlayerController pc) => nearby.RequestEnter(pc);
     }
 }
