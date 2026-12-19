@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.0 (not released yet)
+
+- Needs ModdingToolkit 0.5.0 or later. On the host, a guest's press is now checked through the toolkit's RPC guard (`ModRpc`) instead of a patch on the game's handler; it works the same.
+- Also builds for PC Game Pass (BepInEx 6, IL2CPP), from the same source. Not released for Game Pass yet.
+
 ## 1.0.1
 
 - The F prompt shows from further away (0.8 m instead of 0.6 m), so you don't have to bump into the button first. Next to a car's button, take a full step to the side to get into the car.

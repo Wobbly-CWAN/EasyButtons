@@ -1,19 +1,18 @@
 // Easy Buttons' in-game test. Never released. Run it with EasyButtonsSelfTest/run.sh:
 // offline, slot 5 of the copy, and the toolkit's runner puts the copy back afterwards.
 // Presses go through the interactor's private RequestEnter, which is what its Update calls on the key after the same checks.
+// Builds for both editions: private game members are plain C# (IgnoresAccessChecksTo on Steam, the interop's properties on
+// Game Pass); the few calls that differ are in Mono/ and Il2Cpp/Edition.
 // "[selftest] EB|reach|..." rows are the reach measurements behind Buttons.Reach; "EB|car|..." the car-button numbers.
 // Shots = true in the cfg (CFG='Shots = true') adds pictures of the outline: day and night, from behind the player and the side.
 using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
-using System.Reflection;
 using System.Runtime.CompilerServices;
 using BepInEx;
-using BepInEx.Bootstrap;
 using BepInEx.Configuration;
 using EasyButtons;
-using HarmonyLib;
 using ModdingToolkit;
 using ModdingToolkit.Testing;
 using UnityEngine;
@@ -29,9 +28,6 @@ namespace EasyButtonsSelfTest
     {
         protected override float SectionLimit => 600f;
 
-        private static readonly FieldInfo NearbyField = AccessTools.Field(typeof(PlayerControllerInteractor), "nearbyAction");
-        private static readonly FieldInfo RequestingField = AccessTools.Field(typeof(PlayerControllerInteractor), "bRequestEnterExit");
-        private static readonly MethodInfo RequestEnterMethod = AccessTools.Method(typeof(PlayerControllerInteractor), "RequestEnter", new[] { typeof(IActionEnterExitInteract) });
         // Vehicles with a red button (the reach probe, 2026-12-14), the plainest first.
         private static readonly string[] CarGuids =
         {
@@ -110,16 +106,22 @@ namespace EasyButtonsSelfTest
             return string.Join("/", parts);
         }
 
-        private static object Nearby() => Pc ? NearbyField.GetValue(Pc.GetPlayerControllerInteractor()) : null;
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static IActionEnterExitInteract NearbyAction() => Pc ? Pc.GetPlayerControllerInteractor().nearbyAction : null;
+        private static Component Nearby() => Edition.AsComponent(NearbyAction());
         private static bool NearbyIs(GameObject go) => Nearby() is Component c && c && c.gameObject == go;
         private static string NearbyName() => Nearby() is Component c && c ? $"{c.GetType().Name}@{PathOf(c.transform, 3)}" : "none";
 
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static bool Requesting(PlayerControllerInteractor it) => it.bRequestEnterExit;
+
         /// <summary>The interactor's key path: the same checks its UpdateActions makes, then its private RequestEnter.</summary>
+        [MethodImpl(MethodImplOptions.NoInlining)]
         private static bool PressInteract()
         {
             var it = Pc.GetPlayerControllerInteractor();
-            if (!it.IsActionEnterExitNear() || !it.IsAllowedToActionInteract() || (bool)RequestingField.GetValue(it)) return false;
-            RequestEnterMethod.Invoke(it, new[] { Nearby() });
+            if (!it.IsActionEnterExitNear() || !it.IsAllowedToActionInteract() || it.bRequestEnterExit) return false;
+            it.RequestEnter(it.nearbyAction);
             return true;
         }
 
@@ -133,8 +135,7 @@ namespace EasyButtonsSelfTest
 
         private static bool Floor(Vector3 from, float down, out float y)
         {
-            var hits = Physics.RaycastAll(from, Vector3.down, down, ~0, QueryTriggerInteraction.Ignore);
-            Array.Sort(hits, (a, b) => a.distance.CompareTo(b.distance));
+            var hits = Physics.RaycastAll(from, Vector3.down, down, ~0, QueryTriggerInteraction.Ignore).OrderBy(h => h.distance);
             foreach (var h in hits)
             {
                 if (IsBody(h.collider)) continue;
@@ -279,14 +280,14 @@ namespace EasyButtonsSelfTest
         protected override IEnumerator WorldChecks()
         {
             _mask = ~LayerMask.GetMask("Audio", "Ragdoll", "OnlyRagdoll", "Tunnel");
-            bool loaded = Chainloader.PluginInfos.ContainsKey("cwan.easybuttons");
+            bool loaded = PluginLoaded("cwan.easybuttons");
             Check("Easy Buttons is loaded", loaded);
             if (!loaded) yield break;
             Check("Easy Buttons is on (everything it hooks was found)", Plugin.On, $"game {GameInfo.Version}");
             Check("ModInteract is available", ModInteract.Available);
             Check("the outline is available", ModInteract.HighlightAvailable);
             if (!Plugin.On) yield break;
-            Check("a local player", Pc && Hips && P1 != null && NearbyField != null && RequestingField != null && RequestEnterMethod != null);
+            Check("a local player", Pc && Hips && P1 != null);
             if (!Pc || !Hips || P1 == null) yield break;
             _home = Hips.position;
             yield return Baseline();
@@ -331,8 +332,15 @@ namespace EasyButtonsSelfTest
             Check("each has exactly one interact component (none added twice)", extra == 0, $"{extra}");
         }
 
-        private static readonly FieldInfo ToggleField = AccessTools.Field(typeof(TouchButtonSet), "bToggleWhenPressed");
-        private static readonly FieldInfo PressWhenOffField = AccessTools.Field(typeof(TouchButtonSet), "bAllowPlayersToPressWhenOff");
+        /// <summary>A set that toggles and can be pressed while off. A build without those members counts as such, as before.</summary>
+        private static bool Toggles(TouchButtonSet set)
+        {
+            try { return SetFlags(set); }
+            catch (MissingMemberException) { return true; }
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static bool SetFlags(TouchButtonSet set) => set.bToggleWhenPressed && set.bAllowPlayersToPressWhenOff;
 
         /// <summary>
         /// A button that can be pressed now and pressed again to undo: not a bundle (it switches itself off once pressed),
@@ -343,11 +351,7 @@ namespace EasyButtonsSelfTest
             if (!b || b.GetComponentInParent<PlayerVehicle>() || Buttons.For(b) == null) return false;
             if (!Buttons.CanPress(b, b.GetComponentInChildren<GrabInteract>())) return false;
             if (b is TouchButtonSetBundleSystem || b.GetComponent("CEOOfficeButton")) return false;
-            if (b is TouchButtonSet set)
-            {
-                if (ToggleField != null && !(bool)ToggleField.GetValue(set)) return false;
-                if (PressWhenOffField != null && !(bool)PressWhenOffField.GetValue(set)) return false;
-            }
+            if (b is TouchButtonSet set && !Toggles(set)) return false;
             return true;
         }
 
@@ -434,8 +438,7 @@ namespace EasyButtonsSelfTest
             Check("press: standing at a button, F would press it (the game's prompt is for it)", got.Ok && NearbyIs(s.Grab.gameObject), Where(s));
             if (!got.Ok) yield break;
             int pressed = 0;
-            UnityAction count = () => pressed++;
-            b.onButtonPressed.AddListener(count);
+            var count = Edition.Listen(b.onButtonPressed, () => pressed++);
             try
             {
                 var set = b as TouchButtonSet;
@@ -450,7 +453,7 @@ namespace EasyButtonsSelfTest
                 var presser = b.GetLastPresserController();
                 Check("press: F presses it once, as player 1 (the game records the presser)", went && afterSecond <= 1 && pressed == 1 && presser == Pc, $"key {went}, presses {pressed}, presser {(presser ? presser.name : "none")}");
                 if (set) Check("press: the switch flipped", set.IsOn() != wasOn, $"on {wasOn} -> {set.IsOn()}");
-                Check("press: the key isn't left held", !(bool)RequestingField.GetValue(Pc.GetPlayerControllerInteractor()));
+                Check("press: the key isn't left held", !Requesting(Pc.GetPlayerControllerInteractor()));
                 Check("press: a second F on the same scan doesn't press again", second && pressed == 1, $"target still the button {stillOurs}, second key {second}, presses {pressed}");
                 yield return Wait(1f);
                 Check("press: 1 s later it isn't offered (the game's 2 s wait between presses)", !h.IsTargetedBy(P1), Where(s));
@@ -462,7 +465,7 @@ namespace EasyButtonsSelfTest
                 Check("press: and F presses it again", pressed == 2, $"presses {pressed}");
                 if (set) Check("press: the switch is back where it was", set.IsOn() == wasOn);
             }
-            finally { b.onButtonPressed.RemoveListener(count); }
+            finally { Edition.Unlisten(b.onButtonPressed, count); }
         }
 
         private IEnumerator DisabledChecks(Side s)
@@ -493,9 +496,10 @@ namespace EasyButtonsSelfTest
             guid = null;
             var vm = UnitySingleton<VehicleManager>.GetRawInstance();
             if (!vm) return null;
-            var lists = Traverse.Create(vm).Field("allVehiclesAssetReferences").GetValue<List<AllVehiclesAssetReferences>>();
+            var lists = vm.allVehiclesAssetReferences;
             if (lists == null) return null;
-            var refs = lists.Where(a => a).SelectMany(a => Traverse.Create(a).Field("vehicleAssetReferences").GetValue<VehicleAssetReference[]>() ?? new VehicleAssetReference[0]).ToList();
+            var refs = Edition.Items(lists).Where(a => a)
+                .SelectMany(a => (IEnumerable<VehicleAssetReference>)a.vehicleAssetReferences ?? Enumerable.Empty<VehicleAssetReference>()).ToList();
             foreach (var g in CarGuids)
             {
                 var r = refs.FirstOrDefault(x => x != null && x.prefab != null && x.guidStr == g);
@@ -527,11 +531,11 @@ namespace EasyButtonsSelfTest
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        private static void Spawn(object prefab, Vector3 at, Action<HawkNetworking.HawkNetworkBehaviour> done) =>
-            NetworkPrefab.SpawnNetworkPrefab((UnityEngine.AddressableAssets.AssetReference)prefab, nb => done(nb), at, Quaternion.identity, null, false);
+        private static void Spawn(object prefab, Vector3 at, Action<HawkNetworking.HawkNetworkBehaviour> done) => Edition.Spawn(prefab, at, done);
 
         private IEnumerator CarChecks()
         {
+            if (Edition.NoSpawn != null) { Skip("a car's red button (spawning a car with one)", Edition.NoSpawn); yield break; }
             object prefab = null; string guid = null;
             try { prefab = CarPrefab(out guid); } catch (Exception e) { Info("car list: " + e.Message); }
             if (prefab == null) { Skip("a car's red button (spawning a car with one)", "no such car on this game version"); yield break; }
@@ -566,8 +570,7 @@ namespace EasyButtonsSelfTest
                 yield return StandAt(s, 0.2f, 0f, up);
                 yield return Targeted(h, 2f, got);
                 var hp = Hips.position;
-                var carAction = go.GetComponentsInChildren<MonoBehaviour>(true).OfType<IActionEnterExitInteract>()
-                    .Where(a => !(a is Component c && c.gameObject == s.Grab.gameObject)).Select(a => a as Component).Where(c => c).ToList();
+                var carAction = Edition.EnterExitActions(go).Where(c => c.gameObject != s.Grab.gameObject).ToList();
                 string seats = string.Join(";", carAction.Select(c => $"{c.GetType().Name}@{PathOf(c.transform, 2)}={(c.transform.position - hp).magnitude:F2}"));
                 Row("car", $"car={s.Label}|button={PathOf(b.transform, 3)}|height={s.Height:F2}|upright={up.Ok}|{Pose(s.FloorY)}|flat={Flat(s.C, hp):F2}|targeted={got.Ok}|nearby={NearbyName()}|seats={seats}");
                 Check("car: standing at its button, F presses the button, not the car", up.Ok && got.Ok && NearbyIs(s.Grab.gameObject), Where(s));
@@ -585,11 +588,10 @@ namespace EasyButtonsSelfTest
 
                 yield return StandAt(s, 0.2f, 0f, up);
                 yield return Targeted(h, 3f, got);
-                int pressed = 0; UnityAction count = () => pressed++;
-                b.onButtonPressed.AddListener(count);
+                int pressed = 0; var count = Edition.Listen(b.onButtonPressed, () => pressed++);
                 bool went = got.Ok && PressInteract();
                 yield return Frames(5);
-                b.onButtonPressed.RemoveListener(count);
+                Edition.Unlisten(b.onButtonPressed, count);
                 bool seated = Pc.GetPlayerControllerInteractor().HasEnteredAction();
                 Check("car: F at the button presses it and doesn't seat the player", went && pressed == 1 && !seated, $"key {went}, presses {pressed}, seated {seated}");
 

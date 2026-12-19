@@ -12,15 +12,20 @@
 // office button (the button must be loaded on both machines for EB-03 and EB-07; without it those cases look for a loaded one
 // and SKIP when there is none).
 //
-// Check names: "<case> <machine>: <what is expected>", the observed value in the detail. S-EB1 is EB-07: it FAILs today.
+// [EBNet] RpcFallback = true (set it on both machines): the client's Easy Buttons sends every press as the button's own RPC
+// (ClientButtonPressed), as it does to a host without the press channel, so the host's ModRpc guard handles each press. The
+// host watches that RPC with a guard of its own; EB-05 checks the press arrived that way, and EB-07 expects the fallback's
+// attribution (a client's split-screen presses count as its player 1, as before the press channel).
+//
+// Check names: "<case> <machine>: <what is expected>", the observed value in the detail.
 using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using BepInEx;
-using BepInEx.Bootstrap;
 using BepInEx.Configuration;
 using HarmonyLib;
 using ModdingToolkit;
@@ -42,7 +47,7 @@ namespace EasyButtonsNetTest
 
         private readonly ConfigEntry<string> _only, _ceoSpot;
         private readonly ConfigEntry<float> _settle;
-        private readonly ConfigEntry<bool> _space;
+        private readonly ConfigEntry<bool> _space, _rpcFallback;
         private static LogCapture _log;
 
         protected override bool AutoPatch => false;
@@ -55,6 +60,7 @@ namespace EasyButtonsNetTest
             _only = BindConfig("EBNet", "Only", "", "Run only these cases, comma-separated (EB-05,EB-06); empty runs every case of the pairing.");
             _ceoSpot = BindConfig("EBNet", "CeoSpot", "", "x,y,z of a spot near the CEO office button, where the host moves the client for EB-03 and EB-07 (empty: use a button that is loaded already).");
             _space = BindConfig("EBNet", "Space", false, "Also run the Space round trip (EB-09 after Space). Off by default: enable it only on the last test of a session, since a failed trip back leaves the session in Space.");
+            _rpcFallback = BindConfig("EBNet", "RpcFallback", false, "Set on both machines: the client sends every press as the button's ClientButtonPressed RPC (the fallback for a host without the press channel), so the host's RPC guard handles it.");
             _settle = BindConfig("EBNet", "SettleSeconds", 5f, "Client-only runs (pairing E): seconds to wait before the cases, for the NetPartner's staging to finish.");
             // The runner reads BepInEx's header in this cfg, which BepInEx writes only when a bind adds a key: save it when the runner's cfg already holds every key.
             Config.Save();
@@ -69,7 +75,7 @@ namespace EasyButtonsNetTest
 
         // ================================================================== the mod, by name
 
-        private static bool HasEb => Chainloader.PluginInfos.ContainsKey(EbGuid);
+        private static bool HasEb => PluginLoaded(EbGuid);
         private static Type ButtonsType => AccessTools.TypeByName("EasyButtons.Buttons");
         private static Type PluginType => AccessTools.TypeByName("EasyButtons.Plugin");
 
@@ -97,11 +103,14 @@ namespace EasyButtonsNetTest
             m.Invoke(null, new object[] { b, who });
         }
 
-        private static readonly FieldInfo LastGrab = AccessTools.Field(typeof(TouchInteractButton), "timeSinceLastGrab");
-        private static readonly FieldInfo LocallyDisabled = AccessTools.Field(typeof(TouchInteractButton), "bButtonLocallyDisabled");
-        private static readonly FieldInfo ToggleField = AccessTools.Field(typeof(TouchButtonSet), "bToggleWhenPressed");
-        private static readonly FieldInfo PressWhenOffField = AccessTools.Field(typeof(TouchButtonSet), "bAllowPlayersToPressWhenOff");
-        private static Type CeoType => AccessTools.TypeByName("CEOOfficeButton");
+        // The button's private state, plain C# (IgnoresAccessChecksTo on Steam, the interop's properties on Game Pass), each in
+        // its own method: a build without the member reads as "unknown" (false, NaN, toggles), as the old lookups by name did.
+        [MethodImpl(MethodImplOptions.NoInlining)] private static bool LocallyRaw(TouchInteractButton b) => b.bButtonLocallyDisabled;
+        [MethodImpl(MethodImplOptions.NoInlining)] private static float StampRaw(TouchInteractButton b) => b.timeSinceLastGrab;
+        [MethodImpl(MethodImplOptions.NoInlining)] private static bool SetFlags(TouchButtonSet set) => set.bToggleWhenPressed && set.bAllowPlayersToPressWhenOff;
+        private static bool Toggles(TouchButtonSet set) { try { return SetFlags(set); } catch (MissingMemberException) { return true; } }
+        private const string CeoName = "CEOOfficeButton";
+        private static bool HasCeoType => AccessTools.TypeByName(CeoName) != null;
 
         // ================================================================== buttons
 
@@ -111,20 +120,16 @@ namespace EasyButtonsNetTest
                 .Where(b => b.networkObject != null && IdOf(b) == id)
                 .OrderBy(b => Path(b.transform))
                 .FirstOrDefault();
-        private static bool IsCeo(TouchInteractButton b) => CeoType != null && b.GetComponent(CeoType) != null;
-        private static bool Locally(TouchInteractButton b) => LocallyDisabled != null && (bool)LocallyDisabled.GetValue(b);
-        private static float Stamp(TouchInteractButton b) => LastGrab != null ? (float)LastGrab.GetValue(b) : float.NaN;
+        private static bool IsCeo(TouchInteractButton b) => HasCeoType && b.GetComponent(CeoName) != null;
+        private static bool Locally(TouchInteractButton b) { try { return LocallyRaw(b); } catch (MissingMemberException) { return false; } }
+        private static float Stamp(TouchInteractButton b) { try { return StampRaw(b); } catch (MissingMemberException) { return float.NaN; } }
         private static string Path(Transform t, int n = 3) { var p = new List<string>(); for (int i = 0; t && i < n; i++, t = t.parent) p.Add(t.name); p.Reverse(); return string.Join("/", p); }
 
         /// <summary>A pressable button: not a bundle, not in a vehicle, not the CEO office button; if a TouchButtonSet, must toggle and allow press when off.</summary>
         private static bool IsTestable(TouchInteractButton b)
         {
             if (!b || b is TouchButtonSetBundleSystem || b.GetComponentInParent<PlayerVehicle>() || IsCeo(b) || b.networkObject == null) return false;
-            if (b is TouchButtonSet set)
-            {
-                if (ToggleField != null && !(bool)ToggleField.GetValue(set)) return false;
-                if (PressWhenOffField != null && !(bool)PressWhenOffField.GetValue(set)) return false;
-            }
+            if (b is TouchButtonSet set && !Toggles(set)) return false;
             return true;
         }
 
@@ -144,8 +149,8 @@ namespace EasyButtonsNetTest
 
         private static TouchInteractButton FindCeo()
         {
-            if (CeoType == null) return null;
-            return UnityEngine.Object.FindObjectsOfType(CeoType).OfType<Component>().Select(c => c.GetComponent<TouchInteractButton>()).FirstOrDefault(b => b);
+            if (!HasCeoType) return null;
+            return UnityEngine.Object.FindObjectsOfType<TouchInteractButton>().FirstOrDefault(b => b && b.GetComponent(CeoName));
         }
 
         private Vector3? CeoSpot()
@@ -166,8 +171,28 @@ namespace EasyButtonsNetTest
         protected override void BeforeWorld()
         {
             if (_log == null) _log = new LogCapture();
-            Info($"EB net test: role {NetRole.Value}, EB here {(HasEb ? "yes" : "no")}, toolkit {Chainloader.PluginInfos["cwan.moddingtoolkit"].Metadata.Version}");
+            Info($"EB net test: role {NetRole.Value}, EB here {(HasEb ? "yes" : "no")}, toolkit {PluginVersion("cwan.moddingtoolkit")}, RPC fallback {_rpcFallback.Value}");
+            if (IsNetClient && _rpcFallback.Value && HasEb)
+            {
+                var f = ButtonsType == null ? null : AccessTools.Field(ButtonsType, "ForceRpcFallback");
+                if (f != null) f.SetValue(null, true);
+                Check("RPC fallback client: Easy Buttons sends every press as ClientButtonPressed (Buttons.ForceRpcFallback)", f != null && (bool)f.GetValue(null));
+            }
+            if (IsNetHost)
+                Check("host: a ModRpc guard watches ClientButtonPressed (it lets every call through)",
+                    ModRpc.Guard<TouchInteractButton>("ClientButtonPressed", (b, call) => { lock (RpcSeen) RpcSeen.Add(new RpcArrival(IdOf(b), call)); return true; }),
+                    $"ModRpc.Available {ModRpc.Available}");
         }
+
+        /// <summary>A ClientButtonPressed the host's guard saw (after Easy Buttons' own guard let it through).</summary>
+        private sealed class RpcArrival
+        {
+            public readonly uint Button, Sender; public readonly bool FromThisMachine; public readonly float At;
+            public RpcArrival(uint button, ModRpcCall call) { Button = button; Sender = call.SenderId; FromThisMachine = call.FromThisMachine; At = Time.time; }
+            public override string ToString() => $"#{Button} from {Sender}{(FromThisMachine ? " (this machine)" : "")} at {At:F1}";
+        }
+        private static readonly List<RpcArrival> RpcSeen = new List<RpcArrival>();
+        private static List<RpcArrival> RpcSince(uint button, float t) { lock (RpcSeen) return RpcSeen.Where(r => r.Button == button && r.At >= t).ToList(); }
 
         protected override IEnumerator WorldChecks() { yield break; }
 
@@ -200,7 +225,7 @@ namespace EasyButtonsNetTest
         private const string PreFlag = "cwan.nettest.preamble";
         private static bool PreDone => AppDomain.CurrentDomain.GetData(PreFlag) != null;
         private static void PreMark() => AppDomain.CurrentDomain.SetData(PreFlag, "done");
-        private static List<string> LoadedToolkitMods() => FourGuids.Where(g => Chainloader.PluginInfos.TryGetValue(g, out var i) && i.Instance is ToolkitMod).ToList();
+        private static List<string> LoadedToolkitMods() => FourGuids.Where(g => PluginInstance(g) is ToolkitMod).ToList();
         private static string Ids() => string.Join(",", Net.Players.Select(p => p.NetworkId).OrderBy(x => x));
 
         private IEnumerator HostPreamble()
@@ -284,17 +309,16 @@ namespace EasyButtonsNetTest
 
         private sealed class Watch : IDisposable
         {
-            public TouchInteractButton B; public bool IsSwitch; public int Presses; public bool WasOn; public float StampBefore; private UnityAction _a;
+            public TouchInteractButton B; public bool IsSwitch; public int Presses; public bool WasOn; public float StampBefore; private object _a;
             public Watch(TouchInteractButton b)
             {
                 B = b; IsSwitch = b is TouchButtonSet; WasOn = b is TouchButtonSet s && s.IsOn(); StampBefore = Stamp(b);
-                _a = () => Presses++;
-                b.onButtonPressed.AddListener(_a);
+                _a = Edition.Listen(b.onButtonPressed, () => Presses++);
             }
             public bool IsOn => B is TouchButtonSet s && s.IsOn();
             public bool PressedOnce => Presses == 1 && (!IsSwitch || IsOn != WasOn);
             public string Summary => IsSwitch ? $"on {WasOn} -> {IsOn}, ButtonPressed ran {Presses} time(s)" : $"ButtonPressed ran {Presses} time(s)";
-            public void Dispose() { if (B) B.onButtonPressed.RemoveListener(_a); }
+            public void Dispose() { if (B) Edition.Unlisten(B.onButtonPressed, _a); }
         }
 
         /// <summary>
@@ -353,13 +377,21 @@ namespace EasyButtonsNetTest
             if (!b) yield break;
             var w = new Watch(b);
             var client = ClientPlayers.FirstOrDefault(p => p != null);
+            float t0 = Time.time;
             try
             {
                 yield return Step("eb05", IdOf(b).ToString(), 60f);
                 yield return Wait(0.5f);
                 var presser = b.GetLastPresserController();
+                var rpc = RpcSince(IdOf(b), t0);
                 Check("EB-05 host: the client's press triggered the button once", w.PressedOnce, w.Summary);
-                Check("EB-05 host: ClientPressPatch stamped timeSinceLastGrab (the press was held to the grab's rules)", Stamp(b) > w.StampBefore && Time.time - Stamp(b) < 10f, $"stamp {Stamp(b):F1}, before {w.StampBefore:F1}, now {Time.time:F1}");
+                if (_rpcFallback.Value)
+                    Check("EB-05 host: the press arrived as ClientButtonPressed from the client, through the RPC hook (RpcFallback)",
+                        rpc.Count == 1 && !rpc[0].FromThisMachine && client?.Peer != null && rpc[0].Sender == client.Peer.ConnectionId,
+                        $"seen [{string.Join(", ", rpc)}], client connection {client?.Peer?.ConnectionId}");
+                else
+                    Check("EB-05 host: the press came over the press channel, not as ClientButtonPressed", rpc.Count == 0, $"seen [{string.Join(", ", rpc)}]");
+                Check("EB-05 host: Easy Buttons stamped timeSinceLastGrab (the press was held to the grab's rules)", Stamp(b) > w.StampBefore && Time.time - Stamp(b) < 10f, $"stamp {Stamp(b):F1}, before {w.StampBefore:F1}, now {Time.time:F1}");
                 Check("EB-05 host: GetLastPresserController() is the client's player 1", client != null && presser != null && presser == client.GameController as PlayerController, $"presser {(presser ? presser.GetPlayerName() : "none")}, client P1 {client}");
             }
             finally { w.Dispose(); }
@@ -409,7 +441,9 @@ namespace EasyButtonsNetTest
                 yield return Wait(0.5f);
                 var presser = b.GetLastPresserController();
                 Check("EB-07 host: player 2's press triggered the button once", w.PressedOnce, w.Summary);
-                Check("EB-07 host: GetLastPresserController() is the client's player 2 (S-EB1: today it records player 1)", presser != null && presser == p2.GameController as PlayerController,
+                var want = _rpcFallback.Value ? p1 : p2;   // the RPC carries no local player: the fallback records the client's player 1
+                Check($"EB-07 host: GetLastPresserController() is the client's player {(want == p1 ? "1 (RpcFallback: the RPC can't tell split-screen players apart)" : "2")}",
+                    presser != null && presser == want.GameController as PlayerController,
                     $"recorded {(presser ? presser.GetPlayerName() : "none")} ({(presser == p1.GameController as PlayerController ? "player 1" : presser == p2.GameController as PlayerController ? "player 2" : "other")}); P1 {p1}, P2 {p2}");
             }
             finally { w.Dispose(); }
@@ -434,7 +468,10 @@ namespace EasyButtonsNetTest
                 yield return StepFor(1, "eb07ceo", IdOf(ceo).ToString(), 60f);
                 yield return Wait(1.5f);
                 var pc2 = p2.GameController as PlayerController; var pc1 = p1.GameController as PlayerController;
-                Check("EB-07 host: the CEO button's camera focus goes to player 2, not player 1 (S-EB1)", FocusFor.Contains(pc2) && !FocusFor.Contains(pc1),
+                bool fb = _rpcFallback.Value;
+                Check(fb ? "EB-07 host: the CEO button's camera focus goes to player 1 (RpcFallback: the RPC can't tell split-screen players apart)"
+                         : "EB-07 host: the CEO button's camera focus goes to player 2, not player 1",
+                    fb ? FocusFor.Contains(pc1) && !FocusFor.Contains(pc2) : FocusFor.Contains(pc2) && !FocusFor.Contains(pc1),
                     $"focus set for [{string.Join(", ", FocusFor.Select(f => f ? f.GetPlayerName() : "null"))}]; P1 {(pc1 ? pc1.GetPlayerName() : "?")}, P2 {(pc2 ? pc2.GetPlayerName() : "?")}");
             }
             yield return Step("eb07drop", "", 100f);
@@ -552,8 +589,7 @@ namespace EasyButtonsNetTest
         }
         private static bool Floor(Vector3 from, float down, out float y)
         {
-            var hits = Physics.RaycastAll(from, Vector3.down, down, ~0, QueryTriggerInteraction.Ignore);
-            Array.Sort(hits, (a, b) => a.distance.CompareTo(b.distance));
+            var hits = Physics.RaycastAll(from, Vector3.down, down, ~0, QueryTriggerInteraction.Ignore).OrderBy(h => h.distance);
             foreach (var h in hits) { if (IsBody(h.collider)) continue; y = h.point.y; return true; }
             y = 0; return false;
         }
@@ -599,7 +635,7 @@ namespace EasyButtonsNetTest
 
         private IEnumerator Eb12()
         {
-            Check("EB-12 host: this host has the toolkit but not Easy Buttons", !HasEb && Chainloader.PluginInfos.ContainsKey("cwan.moddingtoolkit"));
+            Check("EB-12 host: this host has the toolkit but not Easy Buttons", !HasEb && PluginLoaded("cwan.moddingtoolkit"));
             TouchInteractButton b = null;
             yield return HostButton("EB-12", x => b = x);
             if (!b) yield break;
@@ -633,7 +669,7 @@ namespace EasyButtonsNetTest
                 Check("EB-13 host: the host recorded itself as the presser", b.GetLastPresserController() == LocalPc(0), b.GetLastPresserController() ? b.GetLastPresserController().GetPlayerName() : "none");
             }
             finally { w.Dispose(); }
-            Info("EB-13: the vanilla client's grab (human) must trigger once and never run ClientPressPatch (no 'A client's press' line in this log)");
+            Info("EB-13: the vanilla client's grab (human) must trigger once and never reach Easy Buttons' RPC guard (no 'A client's press' line in this log)");
         }
 
         // ================================================================== client steps
@@ -684,8 +720,7 @@ namespace EasyButtonsNetTest
             Check($"{id} client: Easy Buttons offers the button to player {player + 1} (CanPress)", offered, $"EB loaded {HasEb}, on {EbOn}, enabled {b.IsButtonEnabled()}, locally disabled {Locally(b)}, hooked {(HasEb && For(b) != null)}");
             if (!offered || who == null) yield break;
             bool was = set != null && set.IsOn();
-            int pressed = 0; UnityAction count = () => pressed++;
-            b.onButtonPressed.AddListener(count);
+            int pressed = 0; var count = Edition.Listen(b.onButtonPressed, () => pressed++);
             var anim = b.GetComponent<Animation>();
             bool animated = false;
             try
@@ -707,7 +742,7 @@ namespace EasyButtonsNetTest
                 if (anim) Check($"{id} client: the press animation played", animated);
                 else Skip($"{id} client: the press animation played", "this button has no Animation");
             }
-            finally { b.onButtonPressed.RemoveListener(count); }
+            finally { Edition.Unlisten(b.onButtonPressed, count); }
         }
 
         private IEnumerator CEb06(string arg)
@@ -717,8 +752,7 @@ namespace EasyButtonsNetTest
             if (!b) yield break;
             var who = Mine(0);
             int mark = _log.Count;
-            int pressed = 0; UnityAction count = () => pressed++;
-            b.onButtonPressed.AddListener(count);
+            int pressed = 0; var count = Edition.Listen(b.onButtonPressed, () => pressed++);
             try
             {
                 bool offered = CanPress(b);   // the host's press doesn't stamp this machine's cooldown
@@ -729,7 +763,7 @@ namespace EasyButtonsNetTest
                 Check("EB-06 client: no error was logged here", Errors(mark) == 0, ErrorText(mark));
                 Check("EB-06 client: about 2 s after its press CanPress is true again", CanPress(b), $"CanPress {CanPress(b)}");
             }
-            finally { b.onButtonPressed.RemoveListener(count); }
+            finally { Edition.Unlisten(b.onButtonPressed, count); }
         }
 
         private IEnumerator CEb07Join()
@@ -902,8 +936,7 @@ namespace EasyButtonsNetTest
             var set = b as TouchButtonSet;
             Info($"EB-02: tapping #{IdOf(b)} twice, 0.5 s apart; on the host grep 'observe: ButtonPressed #{IdOf(b)}' (once)");
             bool was = set != null && set.IsOn();
-            int pressed = 0; UnityAction count = () => pressed++;
-            b.onButtonPressed.AddListener(count);
+            int pressed = 0; var count = Edition.Listen(b.onButtonPressed, () => pressed++);
             try
             {
                 var who = Mine(0);
@@ -918,7 +951,7 @@ namespace EasyButtonsNetTest
                 if (set != null) Check("EB-02 client: the switch toggled once for everyone (it is flipped, not flipped back)", set.IsOn() != was, $"on {was} -> {set.IsOn()}");
                 Check("EB-02 client: ButtonPressed ran once here", pressed == 1, $"{pressed} time(s)");
             }
-            finally { b.onButtonPressed.RemoveListener(count); }
+            finally { Edition.Unlisten(b.onButtonPressed, count); }
             yield return Wait(2.5f);
         }
     }

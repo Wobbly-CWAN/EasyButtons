@@ -1,8 +1,4 @@
 # Assembly|Type|kind|name|params (FullName, comma-separated; empty = none; * = any)
-# The red button's private state, read and written by name (Buttons.Init). Missing on a build: the mod switches itself off.
-Game|TouchInteractButton|field|lastPresserController|
-Game|TouchInteractButton|field|timeSinceLastGrab|
-Game|TouchInteractButton|field|bButtonLocallyDisabled|
-Game|TouchInteractButton|field|RPC_CLIENT_BUTTON_PRESSED|
-# Patched by name: the host's handler for a client's press (Buttons.ClientPressPatch). The mod's patches are all or nothing.
+# Guarded by name with ModRpc.Guard (Buttons.Init): the host's handler for a client's press. Missing on a build: the mod
+# switches itself off. The button's private fields are plain C# now, so RefCheck reads them from the IL.
 Game|TouchInteractButton|method|ClientButtonPressed|HawkNetworking.HawkNetReader,HawkNetworking.HawkRPCInfo

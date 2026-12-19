@@ -28,42 +28,45 @@ namespace EasyButtons
         /// <summary>The outline colour: the game's own selection yellow, the fill of a selected button in its menus.</summary>
         internal static readonly Color Highlight = new Color32(247, 192, 0, 255);
 
-        // The button's private state, as its own grab handler (TouchInteractButton.OnPlayerArmGrab) sets it.
-        private static AccessTools.FieldRef<TouchInteractButton, PlayerController> _presser;
-        private static AccessTools.FieldRef<TouchInteractButton, float> _lastGrab;
-        private static AccessTools.FieldRef<TouchInteractButton, bool> _locallyDisabled;
-        private static AccessTools.FieldRef<TouchInteractButton, byte> _pressRpc;
-
         private static readonly Dictionary<int, ModInteractable> Added = new Dictionary<int, ModInteractable>();
         private static ManualLogSource _log;
         // The CEO office button (Game.dll, on the button's own GameObject). Null if a build lacks it.
         private static Type _ceoButton;
         private static ModChannel _channel;
 
+        /// <summary>
+        /// Test switch (EasyButtonsNetTest): a client sends every press as the button's own RPC, as it does to a host without
+        /// the press channel, so the host's RPC guard is exercised. Never set by the mod itself.
+        /// </summary>
+        internal static bool ForceRpcFallback;
+
         [MethodImpl(MethodImplOptions.NoInlining)]
         internal static bool Init(ManualLogSource log)
         {
             _log = log;
-            _presser = Field<PlayerController>("lastPresserController");
-            _lastGrab = Field<float>("timeSinceLastGrab");
-            _locallyDisabled = Field<bool>("bButtonLocallyDisabled");
-            _pressRpc = Field<byte>("RPC_CLIENT_BUTTON_PRESSED");
+            const string off = "Easy Buttons is off: the red button's code changed on this game version. Grab the buttons as in the normal game.";
+            // The button's private state, as its own grab handler (TouchInteractButton.OnPlayerArmGrab) sets it, is plain C#
+            // below (the SDK's IgnoresAccessChecksTo on Steam, the interop's properties on Game Pass). A build without one of
+            // those members fails here, when this method is compiled, and the mod switches itself off.
+            try { ButtonState(null); }
+            catch (Exception e) { log.LogError($"{off} ({e.GetType().Name}: {e.Message})"); return false; }
             _ceoButton = AccessTools.TypeByName("CEOOfficeButton");
-            if (_presser != null && _lastGrab != null && _locallyDisabled != null && _pressRpc != null)
-            {
-                _channel = Net.Channel(Plugin.Instance, "press");
-                if (_channel != null) _channel.Received += OnPressMessage;
-                return true;
-            }
-            log.LogError("Easy Buttons is off: the red button's code changed on this game version. Grab the buttons as in the normal game.");
-            return false;
+            // A client's press arrives as the button's ClientButtonPressed RPC: hold it to what a grab on the host checks.
+            if (!ModRpc.Guard<TouchInteractButton>("ClientButtonPressed", OnClientPress)) { log.LogError(off); return false; }
+            _channel = Net.Channel(Plugin.Instance, "press");
+            if (_channel != null) _channel.Received += OnPressMessage;
+            return true;
         }
 
-        private static AccessTools.FieldRef<TouchInteractButton, T> Field<T>(string name)
+        /// <summary>Touches every private member of the button the mod uses, so a build that lacks one fails in Init.</summary>
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void ButtonState(TouchInteractButton b)
         {
-            var f = AccessTools.Field(typeof(TouchInteractButton), name);
-            if (f == null || f.FieldType != typeof(T)) { _log.LogError($"TouchInteractButton.{name} ({typeof(T).Name}) is missing"); return null; }
-            return AccessTools.FieldRefAccess<TouchInteractButton, T>(f);
+            if (b == null) return;
+            _ = b.lastPresserController;
+            _ = b.timeSinceLastGrab;
+            _ = b.bButtonLocallyDisabled;
+            _ = b.RPC_CLIENT_BUTTON_PRESSED;
         }
 
         /// <summary>Forgets buttons whose handle ended (the button was destroyed). Called when a world has loaded, so the old one is gone.</summary>
@@ -114,11 +117,11 @@ namespace EasyButtons
         {
             if (!button || !grab || !button.isActiveAndEnabled) return false;
             // Missions switch a button's effects off this way when it shouldn't do anything yet; a press would look broken.
-            if (_locallyDisabled(button)) return false;
+            if (button.bButtonLocallyDisabled) return false;
             // The CEO office button acts on who pressed it, and only a host with Easy Buttons can tell that for a client's
-            // press (ClientPressPatch). On any other host F would only animate it, so a client grabs that one as before.
+            // press (OnClientPress). On any other host F would only animate it, so a client grabs that one as before.
             if (_ceoButton != null && button.networkObject != null && !button.networkObject.IsServer()
-                && button.GetComponent(_ceoButton) && !Net.HostHasMod(MyPluginInfo.PLUGIN_GUID)) return false;
+                && button.GetComponent("CEOOfficeButton") && !Net.HostHasMod(MyPluginInfo.PLUGIN_GUID)) return false;
             // Enabled, and not pressed in the last 2 s. Press stamps that time on this machine too, so a client can't press
             // faster than a hand could, and two quick taps never toggle an on/off button straight back.
             return grab.IsGrabbable();
@@ -128,19 +131,19 @@ namespace EasyButtons
         private static void Press(TouchInteractButton button, ModPlayer player)
         {
             if (!button) return;
-            _lastGrab(button) = Time.time;
+            button.timeSinceLastGrab = Time.time;
             var no = button.networkObject;
             if (no == null || no.IsServer())
             {
                 // What the hand's grab does here (TouchInteractButton.OnPlayerArmGrab), without the hand: remember who pressed
                 // (the CEO office button focuses that player's camera), then press. On the host ButtonPressed also tells
                 // everyone else.
-                _presser(button) = player?.GameController as PlayerController;
+                button.lastPresserController = player?.GameController as PlayerController;
                 button.ButtonPressed();
                 return;
             }
             // When the host also has this channel, send the local player id so split-screen P2+ presses aren't attributed to P1.
-            if (_channel != null && _channel.HostHasChannel == PeerState.Present && player != null)
+            if (_channel != null && _channel.HostHasChannel == PeerState.Present && player != null && !ForceRpcFallback)
             {
                 using (var ms = new MemoryStream())
                 using (var bw = new BinaryWriter(ms))
@@ -154,7 +157,7 @@ namespace EasyButtons
                 return;
             }
             // Fallback for vanilla hosts or older Easy Buttons hosts without the press channel.
-            no.SendRPC(_pressRpc(button), RPCRecievers.Server, new object[0]);
+            ModRpc.Send(button, button.RPC_CLIENT_BUTTON_PRESSED, ModRpcTarget.Server);
         }
 
         private static string HierarchyPath(Transform t)
@@ -185,8 +188,8 @@ namespace EasyButtons
                         if (HierarchyPath(b.transform) == path) { target = b; break; }
                         if (target == null) target = b;
                     }
-                    if (!target || !target.IsButtonEnabled() || Time.time - _lastGrab(target) < 2f) return;
-                    _lastGrab(target) = Time.time;
+                    if (!target || !target.IsButtonEnabled() || Time.time - target.timeSinceLastGrab < 2f) return;
+                    target.timeSinceLastGrab = Time.time;
                     PlayerController pc = null;
                     foreach (var p in Net.Players)
                         if (p.ConnectionId == from.ConnectionId && p.LocalPlayerId == localId && p.GameController is PlayerController c && c)
@@ -195,7 +198,7 @@ namespace EasyButtons
                         foreach (var p in Net.Players)
                             if (p.ConnectionId == from.ConnectionId && p.GameController is PlayerController c && c)
                             { pc = c; break; }
-                    _presser(target) = pc;
+                    target.lastPresserController = pc;
                     target.ButtonPressed();
                 }
             }
@@ -205,25 +208,21 @@ namespace EasyButtons
         // On the host this message only ever comes from a client with Easy Buttons: the game itself sends it from the host to
         // the others, never to the host. Hold it to what a grab on the host checks: the button is on and its 2 s are up. And
         // record who pressed, as a grab does (the CEO office button needs it). A vanilla host runs the press without either.
-        [HarmonyPatch(typeof(TouchInteractButton), "ClientButtonPressed")]
-        private static class ClientPressPatch
+        // A guard (ModRpc), not a Harmony patch: the handler takes the 8-byte HawkRPCInfo, which Game Pass's detour corrupts.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static bool OnClientPress(TouchInteractButton button, ModRpcCall call)
         {
-            private static bool Prefix(TouchInteractButton __instance, HawkRPCInfo __1)
+            if (!Plugin.On || !button) return true;
+            try
             {
-                if (!Plugin.On) return true;
-                try
-                {
-                    var no = __instance.networkObject;
-                    if (no == null || !no.IsServer()) return true;
-                    if (!__instance.IsButtonEnabled() || Time.time - _lastGrab(__instance) < 2f) return false;
-                    _lastGrab(__instance) = Time.time;
-#pragma warning disable Harmony003 // a false alarm: this only reads the sender, it doesn't assign to the parameter
-                    _presser(__instance) = PresserOf(__1.sender);
-#pragma warning restore Harmony003
-                }
-                catch (Exception e) { _log.LogOnce("client press", $"A client's press: {e.GetType().Name}: {e.Message}"); }
-                return true;
+                var no = button.networkObject;
+                if (no == null || !no.IsServer()) return true;
+                if (!button.IsButtonEnabled() || Time.time - button.timeSinceLastGrab < 2f) return false;
+                button.timeSinceLastGrab = Time.time;
+                button.lastPresserController = PresserOf(call.GameSender as HawkConnection);
             }
+            catch (Exception e) { _log.LogOnce("client press", $"A client's press: {e.GetType().Name}: {e.Message}"); }
+            return true;
         }
 
         /// <summary>The player a client's machine plays as (its first, when it plays split-screen).</summary>

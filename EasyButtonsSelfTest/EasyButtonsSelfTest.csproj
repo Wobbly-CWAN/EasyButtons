@@ -1,34 +1,26 @@
-<Project Sdk="Microsoft.NET.Sdk">
-  <!-- In-game test for Easy Buttons. Never released. Build and run with EasyButtonsSelfTest/run.sh. -->
+<Project Sdk="WobblyCWAN.Sdk/0.2.0">
+  <!-- In-game test for Easy Buttons, for both editions like the mod. Never released. Build:
+         dotnet build EasyButtonsSelfTest -c Release -p:KitDir=<ModdingToolkit/src/ModdingToolkit.Testing/bin/Release>
+       (EasyButtonsSelfTest/run.sh does it and runs it). -->
   <PropertyGroup>
-    <TargetFramework>net472</TargetFramework>
-    <LangVersion>latest</LangVersion>
     <AssemblyName>EasyButtonsSelfTest</AssemblyName>
     <RootNamespace>EasyButtonsSelfTest</RootNamespace>
     <Product>EasyButtonsSelfTest</Product>
     <Version>0.0.1</Version>
     <BepInExPluginGuid>cwan.easybuttonsselftest</BepInExPluginGuid>
-    <!-- Game files to compile against (read only): pass -p:WobblyLifeDir=<a game copy with Wobbly Life_EOS_Data>. -->
-    <GameManaged>$(WobblyLifeDir)/Wobbly Life_EOS_Data/Managed</GameManaged>
-    <!-- The ModdingToolkit.Testing.dll built against the toolkit under test: -p:KitDll=<path>. -->
-    <ToolkitVersion Condition="'$(ToolkitVersion)' == ''">0.4.*</ToolkitVersion>
+    <ToolkitVersion>0.5.0</ToolkitVersion>
+    <!-- The kit's build for this edition: <KitDir>/net472 (Steam) or <KitDir>/net6.0 (Game Pass). -->
+    <KitDll Condition="'$(KitDir)' != ''">$(KitDir)/$(TargetFramework)/ModdingToolkit.Testing.dll</KitDll>
   </PropertyGroup>
 
-  <Target Name="NeedInputs" BeforeTargets="ResolveAssemblyReferences">
-    <Error Condition="'$(WobblyLifeDir)' == ''" Text="Pass -p:WobblyLifeDir=&lt;game copy&gt; (a game copy with Wobbly Life_EOS_Data)." />
-    <Error Condition="'$(KitDll)' == ''" Text="Pass -p:KitDll=&lt;ModdingToolkit.Testing.dll&gt;." />
+  <Target Name="NeedKit" BeforeTargets="ResolveAssemblyReferences">
+    <Error Condition="'$(KitDir)' == ''" Text="Pass -p:KitDir=&lt;ModdingToolkit/src/ModdingToolkit.Testing/bin/Release&gt;." />
+    <Error Condition="'$(KitDir)' != '' And !Exists('$(KitDll)')" Text="No test kit for $(TargetFramework) at $(KitDll): build ModdingToolkit/src/ModdingToolkit.Testing in Release." />
   </Target>
+
   <ItemGroup>
-    <PackageReference Include="WobblyCWAN.ModdingToolkit" Version="$(ToolkitVersion)" />
-    <PackageReference Include="BepInEx.PluginInfoProps" Version="2.1.0" PrivateAssets="all" />
-    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
-    <PackageReference Include="BepInEx.AssemblyPublicizer.MSBuild" Version="0.4.3" PrivateAssets="all" ExcludeAssets="runtime" />
     <Reference Include="ModdingToolkit.Testing" HintPath="$(KitDll)" Private="false" />
-    <Reference Include="EasyButtons" HintPath="../EasyButtons/bin/Release/net472/EasyButtons.dll" Private="false" />
-    <Reference Include="Game" HintPath="$(GameManaged)/Game.dll" Private="false" Publicize="true" />
-    <Reference Include="Utils" HintPath="$(GameManaged)/Utils.dll" Private="false" Publicize="true" />
-    <Reference Include="HawkNetworking" HintPath="$(GameManaged)/HawkNetworking.dll" Private="false" Publicize="true" />
-    <Reference Include="Unity.Addressables" HintPath="$(GameManaged)/Unity.Addressables.dll" Private="false" />
-    <Reference Include="Unity.ResourceManager" HintPath="$(GameManaged)/Unity.ResourceManager.dll" Private="false" />
+    <ProjectReference Include="../EasyButtons/EasyButtons.csproj" Private="false" />
+    <GameReference Include="Game;Utils;HawkNetworking;Unity.Addressables;Unity.ResourceManager" />
   </ItemGroup>
 </Project>

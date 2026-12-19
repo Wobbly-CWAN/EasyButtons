@@ -10,7 +10,7 @@ It's on whenever it's installed. There are no settings.
 
 Install it with [CWAN](https://github.com/Wobbly-CWAN/CWAN), the Wobbly Life mod manager. It brings BepInEx and [ModdingToolkit](https://github.com/Wobbly-CWAN/ModdingToolkit) along.
 
-By hand: install BepInEx 5 and ModdingToolkit 0.4.2 or later, then unzip the release so you get `BepInEx/plugins/EasyButtons/EasyButtons.dll`.
+By hand: install BepInEx 5 and ModdingToolkit 0.5.0 or later, then unzip the release so you get `BepInEx/plugins/EasyButtons/EasyButtons.dll`.
 
 ## How it works
 
