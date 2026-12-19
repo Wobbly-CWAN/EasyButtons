@@ -12,7 +12,7 @@ namespace EasyButtons
     /// The button the key would press gets an outline, for that player only. No settings: it's on whenever it's installed.
     /// </summary>
     [BepInPlugin(MyPluginInfo.PLUGIN_GUID, MyPluginInfo.PLUGIN_NAME, MyPluginInfo.PLUGIN_VERSION)]
-    [BepInDependency("cwan.moddingtoolkit", "0.4.2")]
+    [BepInDependency(ModdingToolkitPlugin.PluginGuid, MyPluginInfo.TOOLKIT_MIN)]
     // Nobody else needs it: a client's press goes to the host through the button's own message, which any host runs.
     [ModNetwork(NetworkSide.Local)]
     [TestedGameVersions("0.9.6.5", "1.0.0.3", "1.1.0.0", "1.2.0.0")]
