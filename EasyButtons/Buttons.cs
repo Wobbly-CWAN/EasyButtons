@@ -50,7 +50,9 @@ namespace EasyButtons
             // those members fails here, when this method is compiled, and the mod switches itself off.
             try { ButtonState(null); }
             catch (Exception e) { log.LogError($"{off} ({e.GetType().Name}: {e.Message})"); return false; }
-            _ceoButton = AccessTools.TypeByName("CEOOfficeButton");
+            // From the game's assembly, where it is: AccessTools.TypeByName scans every assembly, and on Game Pass that logs a
+            // warning with a stack trace for Il2Cppmscorlib's types.
+            _ceoButton = typeof(TouchInteractButton).Assembly.GetType("CEOOfficeButton", false);
             // A client's press arrives as the button's ClientButtonPressed RPC: hold it to what a grab on the host checks.
             if (!ModRpc.Guard<TouchInteractButton>("ClientButtonPressed", OnClientPress)) { log.LogError(off); return false; }
             _channel = Net.Channel(Plugin.Instance, "press");
