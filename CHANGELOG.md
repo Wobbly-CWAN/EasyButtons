@@ -2,7 +2,7 @@
 
 ## 1.1.0 (not released yet)
 
-- Needs ModdingToolkit 0.5.0 or later. On the host, a guest's press is now checked through the toolkit's RPC guard (`ModRpc`) instead of a patch on the game's handler; it works the same.
+- Needs ModdingToolkit 0.4.8 or later. On the host, a guest's press is now checked through the toolkit's RPC guard (`ModRpc`) instead of a patch on the game's handler; it works the same.
 - Also builds for PC Game Pass (BepInEx 6, IL2CPP), from the same source. Not released for Game Pass yet.
 
 ## 1.0.1
