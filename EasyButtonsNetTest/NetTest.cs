@@ -870,7 +870,7 @@ namespace EasyButtonsNetTest
             float t0 = Time.realtimeSinceStartup;
             while (Time.realtimeSinceStartup - t0 < 2f) { if (h.IsTargetedBy(me)) got = true; yield return null; }
             // The host's teleport leaves the player lying down at times; judge by the toolkit's own measure (flat), as the self-test does.
-            const float reach = 0.8f;
+            const float reach = 1.2f;
             Info($"EB-10: standing {gap:0.0} m out, flat distance {flat:0.00} m, targeted {got}, hips {hips.position}");
             if (flat <= reach - 0.05f) Check($"EB-10 client: at {gap:0.0} m (flat {flat:0.00} m, inside the {reach} m reach) the button is offered to player 1", got, $"targeted {got}");
             else if (flat >= reach + 0.05f) Check($"EB-10 client: at {gap:0.0} m (flat {flat:0.00} m, outside the {reach} m reach) the button is not offered", !got, $"targeted {got}");

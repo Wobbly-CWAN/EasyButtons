@@ -17,7 +17,7 @@ By hand: install BepInEx 5 and ModdingToolkit 0.4.8 or later, then unzip the rel
 - Stand right at a red button. It gets a yellow outline (the yellow of a selected button in the game's menus) and the game shows its own prompt, with your interact key (F, Y on a controller, or whatever you've remapped it to).
 - Press it, and the button is pressed just as if you'd grabbed it. Like a grabbed button, it then waits 2 seconds before it can be pressed again; the outline comes back when it's ready.
 - Grabbing still works too.
-- **Buttons on cars:** right at the button, F presses it. Take a step to the side and F gets you into the car, as usual. Go by the outline: no outline, no button.
+- **Buttons on cars:** right at the button, F presses it. Take a couple of steps to the side and F gets you into the car, as usual. Go by the outline: no outline, no button.
 - **Split-screen:** each player gets their own outline, in their own view, and presses with their own controls.
 - A button a mission has switched off (it would do nothing yet) doesn't get the outline.
 

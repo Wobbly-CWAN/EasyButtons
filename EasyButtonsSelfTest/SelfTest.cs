@@ -403,7 +403,7 @@ namespace EasyButtonsSelfTest
             else Skip($"reach ({tag}): not offered from further than {Buttons.Reach} m", "no upright spot out of reach");
             // a step along the wall from standing at it, whichever side has room
             bool judged = false, gone = false; string asideNote = "";
-            foreach (float aside in new[] { 0.8f, -0.8f, 1.0f, -1.0f })
+            foreach (float aside in new[] { 1.3f, -1.3f, 1.6f, -1.6f })
             {
                 yield return StandAt(s, 0.25f, aside, up);
                 yield return Targeted(h, 1.2f, got);
@@ -656,7 +656,7 @@ namespace EasyButtonsSelfTest
                 Check("car: standing at its button, F presses the button, not the car", up.Ok && got.Ok && NearbyIs(s.Grab.gameObject), Where(s));
 
                 bool carBack = false; string asideAt = "";
-                foreach (float aside in new[] { 0.8f, -0.8f, 1.2f, -1.2f })
+                foreach (float aside in new[] { 1.3f, -1.3f, 1.6f, -1.6f })
                 {
                     yield return StandAt(s, 0.25f, aside, up);
                     yield return Wait(1f);

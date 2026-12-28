@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.1 (2026-12-28)
+
+- The F prompt shows from further away (1.2 m instead of 0.8 m). Next to a car's button, move a bit further to the side to get into the car.
+
 ## 1.1.0 (2026-12-23)
 
 - Needs ModdingToolkit 0.4.8 or later. On the host, a guest's press is now checked through the toolkit's RPC guard (`ModRpc`) instead of a patch on the game's handler; it works the same.
