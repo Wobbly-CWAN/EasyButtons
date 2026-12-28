@@ -31,6 +31,12 @@ namespace EasyButtonsSelfTest
         internal static void Spawn(object prefab, Vector3 at, Action<HawkNetworkBehaviour> done) =>
             NetworkPrefab.SpawnNetworkPrefab((AssetReference)prefab, nb => done(nb), at, Quaternion.identity, null, false);
 
+        /// <summary>Spawns a network prefab by its address (the prefab's name).</summary>
+        internal static void SpawnByName(string address, Vector3 at, Action<HawkNetworkBehaviour> done) =>
+            NetworkPrefab.SpawnNetworkPrefab(address, nb => done(nb), at, Quaternion.identity, null, false);
+
+        internal static IActionEnterExitInteract AsEnterExit(ActionEnterExitInteract act) => act;
+
         // ---- the press diagnosis (only when F didn't press) ----
 
         internal static string ClassFacts(Component c) =>

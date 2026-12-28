@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.0 (2026-12-28)
+
+- Open and close a vehicle's door or back while driving: press C (D-pad Left on a controller), the same key as in Helicopter Doors. The game shows the hint beside the other driving controls. It works in every vehicle with a red door button, and on the tractor's trailer from the tractor.
+- In the flying car and the space ships with a door button it's V (D-pad Down), because the game uses C there for flying and landing gear.
+- Settings, under Mods > All worlds > Easy Buttons: how close you have to be to press a button (0.6 to 3 m, 1.2 m as before), and a switch for the door key.
+
 ## 1.1.1 (2026-12-28)
 
 - The F prompt shows from further away (1.2 m instead of 0.8 m). Next to a car's button, move a bit further to the side to get into the car.

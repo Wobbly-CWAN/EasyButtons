@@ -311,7 +311,9 @@ namespace EasyButtonsSelfTest
                 yield return Guard("disabled", DisabledChecks(wall), 60f);
             }
             yield return Guard("reach at other heights", OtherHeights(wall), 240f);
+            if (wall != null) yield return Guard("distance setting", DistanceChecks(wall), 90f);
             yield return Guard("car", CarChecks(), 300f);
+            yield return Guard("driver doors", DoorChecks(), 420f);
             var ch = Pc ? Pc.GetPlayerCharacter() : null;
             if (ch) ch.SetPlayerPositionAndRotation(_home, Quaternion.identity, true);
             Skip("an online client's press reaches the host and toggles the button once for everyone", "two-PC test");
@@ -418,6 +420,27 @@ namespace EasyButtonsSelfTest
         }
 
         private IEnumerator ReachChecks(Side s) => Reach(s, Buttons.For(s.Button), "wall");
+
+        /// <summary>The distance slider: a change reaches every button at once, each hooked up once, and back.</summary>
+        private IEnumerator DistanceChecks(Side s)
+        {
+            float was = Buttons.ReachSetting.Value;
+            var up = new Outcome(); var got = new Outcome();
+            foreach (float r in new[] { 3f, 0.6f, was })
+            {
+                Buttons.ReachSetting.Value = r;
+                yield return Wait(0.5f);
+                var all = UnityEngine.Object.FindObjectsOfType<TouchInteractButton>().Where(b => { var g = b.GetComponentInChildren<GrabInteract>(); return g && g.isGrabbableFunc != null; }).ToList();
+                int bad = all.Count(b => { var h = Buttons.For(b); return h == null || h.Error != null || !h.PriorityRange.HasValue || Mathf.Abs(h.PriorityRange.Value - r) > 0.001f || h.Target.GetComponents<ActionInteract>().Length != 1; });
+                Check($"distance {r}: every button has it, each hooked up once", all.Count > 0 && bad == 0, $"{all.Count} buttons, {bad} wrong");
+                yield return StandAt(s, 1.6f, 0f, up);
+                yield return Targeted(Buttons.For(s.Button), 1.5f, got);
+                float flat = Flat(s.C, Hips.position);
+                Row("distance", $"set={r}|flat={flat:F2}|targeted={got.Ok}|upright={up.Ok}|{Pose(s.FloorY)}");
+                if (Mathf.Abs(flat - r) < 0.1f) Skip($"distance {r}: offered or not from here", $"the player stands {flat:0.00} m away, too near the limit");
+                else Check($"distance {r}: standing {flat:0.00} m away, the button is {(flat < r ? "" : "not ")}offered", got.Ok == flat < r);
+            }
+        }
 
         private IEnumerator OtherHeights(Side tested)
         {
@@ -687,6 +710,120 @@ namespace EasyButtonsSelfTest
                 catch { UnityEngine.Object.Destroy(go); }
             }
             yield return Frames(10);
+        }
+
+        // ------------------------------------------------------------------ the driver's door key
+
+        // Prefab address, and whether the player can sit in it here (a ship's engine sounds may be loaded in Space only).
+        private static readonly (string Name, bool Drive)[] DoorVehicles =
+        {
+            ("Vehicle_Estate", true), ("Vehicle_FBI", true), ("Vehicle_Ambulance", true), ("Vehicle_DeliveryTruck", true), ("Vehicle_FireTruck", true),
+            ("Vehicle_CamperVan", true), ("Vehicle_FlatBedTruck_02", true), ("Vehicle_FlyingCar", true),
+            ("Vehicle_TreeCutter", false), ("Vehicle_Trailer_Tractor", false), ("Vehicle_SpaceShip_DeliveryTruck", false),
+        };
+
+        /// <summary>Where every door part of the vehicle is asked to be, and where it is.</summary>
+        private static string DoorState(GameObject go, out string pose)
+        {
+            var want = new List<string>(); var at = new List<string>();
+            foreach (var j in go.GetComponentsInChildren<HingeJoint>(true))
+                if (j.useSpring) { want.Add($"{j.name}:{j.spring.targetPosition:0}"); at.Add($"{j.name}:{j.angle:0}"); }
+            foreach (var s in go.GetComponentsInChildren<ShutterDoor>(true)) { want.Add($"{s.name}:{s.IsOpen()}"); at.Add($"{s.name}:{s.transform.localScale.y:0.0}"); }
+            pose = string.Join(",", at);
+            return string.Join(",", want);
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void Sit(PlayerVehicle v, bool enter)
+        {
+            var it = Pc.GetPlayerControllerInteractor();
+            if (enter) it.RequestEnter(Edition.AsEnterExit(v.actionInteract)); else it.RequestExit(Edition.AsEnterExit(v.actionInteract));
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static InputHintData DoorHint(TouchInteractButton b) =>
+            ModInterop.Items<InputHintData>(Pc.GetPlayerControllerInputHint().validActiveHints).FirstOrDefault(x => x.hintText == "Open/close door");
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static int KeyUsers(string action) =>
+            ModInterop.Items<InputHintData>(Pc.GetPlayerControllerInputHint().allHintsData).Count(x => x.actionName == action);
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void Tow(GameObject go, bool start)
+        {
+            var t = go.GetComponent<PlayerVehicleTrailerControl>();
+            if (start) t.StartControling(Pc); else t.StopControling(Pc);
+        }
+
+        private IEnumerator DoorChecks()
+        {
+            if (Edition.NoSpawn != null) { Skip("the driver's door key", Edition.NoSpawn); yield break; }
+            Check("doors: the driver's door key is on", DriverDoors.On);
+            if (!DriverDoors.On) yield break;
+            int driven = 0;
+            foreach (var (name, drive) in DoorVehicles)
+            {
+                var ch = Pc ? Pc.GetPlayerCharacter() : null;
+                if (ch) ch.SetPlayerPositionAndRotation(_home, Quaternion.identity, true);
+                yield return Wait(0.5f);
+                HawkNetworking.HawkNetworkBehaviour nb = null; bool done = false;
+                try { Edition.SpawnByName(name, _home + new Vector3(0f, 1.5f, 12f), x => { nb = x; done = true; }); }
+                catch (Exception e) { Info($"doors: {name}: {e.GetType().Name} {e.Message}"); done = true; }
+                yield return WaitFor(() => done, 15f);
+                if (!nb) { Skip($"doors: {name}", "not on this game version"); continue; }
+                var go = nb.gameObject; var v = go.GetComponent<PlayerVehicle>();
+                yield return Wait(2f);
+                var d = DriverDoors.For(v);
+                bool other = name.Contains("SpaceShip") || name.Contains("FlyingCar");
+                Check($"doors: {name} has the door key, on {(other ? "V" : "C")}", d != null && d.Action == (other ? "Vehicle_Special_2" : "Vehicle_Special_1"), d == null ? "no door found" : d.Action);
+                bool trailer = go.GetComponent<PlayerVehicleTrailerControl>();
+                if (d != null && trailer)
+                {
+                    Tow(go, true); yield return Wait(0.5f);
+                    Check($"doors: {name}: the driver towing it sees the hint", DoorHint(d.Button) != null);
+                    Tow(go, false); yield return Wait(0.5f);
+                    Check($"doors: {name}: the hint goes when they stop", DoorHint(d.Button) == null);
+                }
+                else if (d != null && drive)
+                {
+                    Sit(v, true);
+                    yield return WaitFor(() => v.GetDriverPlayerController() == Pc, 6f);
+                    if (v.GetDriverPlayerController() != Pc) Skip($"doors: {name} from the seat", "the player didn't get into the driver's seat in 6 s");
+                    else
+                    {
+                        driven++;
+                        yield return Wait(0.7f);
+                        var hint = DoorHint(d.Button);
+                        Check($"doors: {name}: the driver sees the hint, and nothing else uses its key", hint != null && hint.actionName == d.Action && KeyUsers(d.Action) == 1, $"hint {hint?.actionName}, users {KeyUsers(d.Action)}");
+                        string s0 = DoorState(go, out var p0);
+                        Buttons.PressFromSeat(d.Button, P1); Buttons.PressFromSeat(d.Button, P1);   // a double tap counts once
+                        yield return Wait(2.3f);
+                        string s1 = DoorState(go, out var p1);
+                        if (name == "Vehicle_Estate" || name == "Vehicle_DeliveryTruck") yield return Shot("door-" + name);
+                        Buttons.PressFromSeat(d.Button, P1);
+                        yield return Wait(2.3f);
+                        string s2 = DoorState(go, out var p2);
+                        Check($"doors: {name}: from the seat, one press moves the door and the next moves it back", s1 != s0 && s2 == s0 && p1 != p0, $"[{s0}] [{s1}] [{s2}]; at [{p0}] [{p1}] [{p2}]");
+                        Check($"doors: {name}: the player is still driving", v.GetDriverPlayerController() == Pc);
+                        if (name == "Vehicle_Estate")
+                        {
+                            bool was = DriverDoors.Enabled.Value;
+                            DriverDoors.Enabled.Value = false; yield return Wait(0.5f);
+                            Check("doors: switching the setting off while driving takes the key away", DoorHint(d.Button) == null && KeyUsers(d.Action) == 0);
+                            DriverDoors.Enabled.Value = true; yield return Wait(0.5f);
+                            Check("doors: switching it on again gives the key back", DoorHint(d.Button) != null && KeyUsers(d.Action) == 1);
+                            DriverDoors.Enabled.Value = was;
+                        }
+                        Sit(v, false);
+                        yield return WaitFor(() => v.GetDriverPlayerController() != Pc, 6f);
+                        yield return Wait(0.5f);
+                        Check($"doors: {name}: the hint goes with the driver", DoorHint(d.Button) == null);
+                    }
+                }
+                try { v.DestroyGameObject(); } catch (Exception) { UnityEngine.Object.Destroy(go); }
+                yield return Wait(0.5f);
+            }
+            Check("doors: at least five door vehicles were driven", driven >= 5, $"{driven}");
         }
 
         // ------------------------------------------------------------------ pictures of the outline

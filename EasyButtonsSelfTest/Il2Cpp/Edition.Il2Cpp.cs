@@ -36,6 +36,10 @@ namespace EasyButtonsSelfTest
         /// <summary>Why a car can't be spawned at a spot on this edition, or null when it can.</summary>
         internal static readonly string NoSpawn = "Game Pass: SpawnNetworkPrefab takes Nullable<Vector3>, which Il2CppInterop can't pass yet (#240)";
 
+        internal static void SpawnByName(string address, Vector3 at, Action<HawkNetworkBehaviour> done) => throw new NotSupportedException(NoSpawn);
+
+        internal static IActionEnterExitInteract AsEnterExit(ActionEnterExitInteract act) => act.TryCast<IActionEnterExitInteract>();
+
         internal static void Spawn(object prefab, Vector3 at, Action<HawkNetworkBehaviour> done) => throw new NotSupportedException(NoSpawn);
 
         // ---- the press diagnosis (only when F didn't press) ----

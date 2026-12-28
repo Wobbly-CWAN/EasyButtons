@@ -6,7 +6,7 @@
     <AssemblyName>EasyButtons</AssemblyName>
     <RootNamespace>EasyButtons</RootNamespace>
     <Product>EasyButtons</Product>
-    <Version>1.1.1</Version>
+    <Version>1.2.0</Version>
     <BepInExPluginGuid>cwan.easybuttons</BepInExPluginGuid>
     <BepInExPluginName>Easy Buttons</BepInExPluginName>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
@@ -18,6 +18,6 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <GameReference Include="Game;HawkNetworking" />
+    <GameReference Include="Game;HawkNetworking;Rewired_Core" />
   </ItemGroup>
 </Project>

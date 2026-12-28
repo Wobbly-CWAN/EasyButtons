@@ -21,6 +21,6 @@
   <ItemGroup>
     <Reference Include="ModdingToolkit.Testing" HintPath="$(KitDll)" Private="false" />
     <ProjectReference Include="../EasyButtons/EasyButtons.csproj" Private="false" />
-    <GameReference Include="Game;Utils;HawkNetworking;Unity.Addressables;Unity.ResourceManager" />
+    <GameReference Include="Game;Utils;HawkNetworking;Rewired_Core;Unity.Addressables;Unity.ResourceManager" />
   </ItemGroup>
 </Project>

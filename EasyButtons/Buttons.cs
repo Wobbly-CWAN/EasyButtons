@@ -1,8 +1,10 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using BepInEx.Configuration;
 using BepInEx.Logging;
 using HarmonyLib;
 using HawkNetworking;
@@ -20,15 +22,20 @@ namespace EasyButtons
         /// <summary>
         /// How close, along the ground, the player's hips must be to the button's collider (the toolkit's PriorityRange).
         /// Inside it, the button beats everything else the interact key could use, a car's door included; further to the
-        /// side, the game's own pick is back. 1.2 m is the owner's pick from playing (0.6 in 1.0.0, 0.8 from 1.0.1). Standing
+        /// side, the game's own pick is back. A setting since 1.2.0; the default was 0.6 in 1.0.0 and 0.8 from 1.0.1. Standing
         /// right at a button measured 0.51; one 0.8 m step aside from a car's button measured 0.83, so the car now needs more than that.
         /// </summary>
-        internal const float Reach = 1.2f;
+        internal static float Reach => ReachSetting == null ? DefaultReach : Mathf.Clamp(ReachSetting.Value, MinReach, MaxReach);
+        internal const float DefaultReach = 1.2f, MinReach = 0.6f, MaxReach = 3f;
+
+        /// <summary>The player's button distance, on the mod's settings page.</summary>
+        internal static ConfigEntry<float> ReachSetting { get; private set; }
 
         /// <summary>The outline colour: the game's own selection yellow, the fill of a selected button in its menus.</summary>
         internal static readonly Color Highlight = new Color32(247, 192, 0, 255);
 
         private static readonly Dictionary<int, ModInteractable> Added = new Dictionary<int, ModInteractable>();
+        private static readonly Dictionary<int, TouchInteractButton> Hooked = new Dictionary<int, TouchInteractButton>();
         private static ManualLogSource _log;
         // The CEO office button (Game.dll, on the button's own GameObject). Null if a build lacks it.
         private static Type _ceoButton;
@@ -55,6 +62,9 @@ namespace EasyButtons
             _ceoButton = typeof(TouchInteractButton).Assembly.GetType("CEOOfficeButton", false);
             // A client's press arrives as the button's ClientButtonPressed RPC: hold it to what a grab on the host checks.
             if (!ModRpc.Guard<TouchInteractButton>("ClientButtonPressed", OnClientPress)) { log.LogError(off); return false; }
+            ReachSetting = Plugin.Instance.Config.Bind("Buttons", "Distance", DefaultReach, new ConfigDescription(
+                "How close you have to be to a red button for the interact key to press it, in metres.", new AcceptableValueRange<float>(MinReach, MaxReach)));
+            ReachSetting.SettingChanged += (_, __) => ModSafe.Run(Plugin.Instance, "button distance setting", () => Plugin.Instance.StartCoroutine(Rehook()));
             _channel = Net.Channel(Plugin.Instance, "press");
             if (_channel != null) _channel.Received += OnPressMessage;
             return true;
@@ -78,7 +88,21 @@ namespace EasyButtons
             {
                 kv.Value.Dispose();   // the toolkit ends it too when the target goes; a second Dispose is harmless
                 Added.Remove(kv.Key);
+                Hooked.Remove(kv.Key);
             }
+        }
+
+        /// <summary>
+        /// The distance changed. A handle's range is fixed when it's added, so every button is hooked up again: the old
+        /// components go at the end of this frame, the new ones come in the next.
+        /// </summary>
+        private static IEnumerator Rehook()
+        {
+            Prune();
+            foreach (var h in Added.Values) h.Dispose();
+            yield return null;
+            foreach (var b in Hooked.Values.ToList())
+                if (b) ModSafe.Run(Plugin.Instance, "button distance", () => Attach(b));
         }
 
         /// <summary>The handle of a button, for the self-test. Null when the mod didn't add one.</summary>
@@ -110,6 +134,8 @@ namespace EasyButtons
                 player => Press(button, player),
                 new ModInteractOptions { CanUse = _ => CanPress(button, grab), PriorityRange = Reach, HighlightColor = Highlight });
             Added[id] = h;
+            Hooked[id] = button;
+            DriverDoors.Attach(button);
             if (h.Error != null) _log.LogOnce("add:" + h.Error, $"A red button: {h.Error}", LogLevel.Debug);
         }
 
@@ -127,6 +153,13 @@ namespace EasyButtons
             // Enabled, and not pressed in the last 2 s. Press stamps that time on this machine too, so a client can't press
             // faster than a hand could, and two quick taps never toggle an on/off button straight back.
             return grab.IsGrabbable();
+        }
+
+        /// <summary>The driver's door key: the same press, held to the same checks as F.</summary>
+        internal static void PressFromSeat(TouchInteractButton button, ModPlayer player)
+        {
+            if (!Plugin.On || !button || player == null) return;
+            if (CanPress(button, button.GetComponentInChildren<GrabInteract>())) Press(button, player);
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
